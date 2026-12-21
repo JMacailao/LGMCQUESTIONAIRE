@@ -107,7 +107,7 @@
 <script type="module">
 import { configured, app, db, collection, query, orderBy, limit, onSnapshot, doc, addDoc, updateDoc, deleteDoc, serverTimestamp }
   from "./firebase.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut }
+import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 {
   const $id = id => document.getElementById(id);
@@ -130,26 +130,32 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
   /* ----- auth ----- */
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
+  const inApp = /FBAN|FBAV|FB_IAB|Messenger|Instagram|Line\/|; wv\)/i.test(navigator.userAgent);
   const loginMsg = (err) => {
     console.error(err);
-    const c = err && err.code || "";
-    $id("loginMsg").textContent =
-      c === "auth/unauthorized-domain" ? "This web address is not allowed yet. In Firebase: Authentication → Settings → Authorized domains → add it."
-      : c === "auth/operation-not-allowed" ? "Google sign-in is not turned on. In Firebase: Authentication → Sign-in method → Google → Enable."
-      : c === "auth/popup-closed-by-user" || c === "auth/cancelled-popup-request" ? ""
-      : "Could not sign in. Please try again.";
+    const c = (err && err.code) || "unknown";
+    const text = {
+      "auth/unauthorized-domain": `This address (${location.hostname}) is not allowed yet. Firebase → Authentication → Settings → Authorized domains → Add domain → ${location.hostname}`,
+      "auth/operation-not-allowed": "Google sign-in is turned off. Firebase → Authentication → Sign-in method → Google → Enable → Save.",
+      "auth/configuration-not-found": "Google sign-in is turned off. Firebase → Authentication → Sign-in method → Google → Enable → Save.",
+      "auth/popup-blocked": "The browser blocked the Google sign-in window. Allow pop-ups for this site, then tap Sign in again.",
+      "auth/popup-closed-by-user": "",
+      "auth/cancelled-popup-request": "",
+      "auth/network-request-failed": "No internet connection. Check the connection and try again.",
+      "auth/invalid-api-key": "The apiKey in firebase-config.js is wrong. Copy it again from Firebase → Project settings.",
+      "auth/api-key-not-valid.-please-pass-a-valid-api-key.": "The apiKey in firebase-config.js is wrong. Copy it again from Firebase → Project settings.",
+      "auth/web-storage-unsupported": "This browser blocks sign-in storage. Open the page in Chrome or Safari (not private mode)."
+    }[c];
+    $id("loginMsg").textContent = text === "" ? "" : `${text || "Could not sign in."} (code: ${c})`;
   };
+  if (inApp) $id("loginMsg").textContent = "Google sign-in does not work inside Messenger/Facebook. Open this page in Chrome or Safari.";
   $id("btnLogin").onclick = async () => {
     $id("loginMsg").textContent = ""; $id("btnLogin").disabled = true;
     try { await signInWithPopup(auth, provider); }
-    catch (err) {
-      // Popup blocked (common on phones / in-app browsers): use a full-page redirect instead
-      if (err && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
-        try { await signInWithRedirect(auth, provider); return; } catch (e2) { loginMsg(e2); }
-      } else loginMsg(err);
-    } finally { $id("btnLogin").disabled = false; }
+    catch (err) { loginMsg(err); }
+    finally { $id("btnLogin").disabled = false; }
   };
-  getRedirectResult(auth).catch(loginMsg);
+
   $id("btnOut").onclick = () => signOut(auth);
   onAuthStateChanged(auth, user => {
     if (unsub) { unsub(); unsub = null; }
