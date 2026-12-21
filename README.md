@@ -5,9 +5,9 @@ Patients fill in the intake form on their phones. Answers are saved in your Fire
 The admin signs in, sees new intakes live, completes the staff part (E, F, control no.) and prints on the original sheet.
 
 ```
-public/index.html        patient form          →  https://YOUR-PROJECT-ID.web.app
-public/admin.html        admin: list, edit, print  →  https://YOUR-PROJECT-ID.web.app/admin.html
-public/firebase-config.js  your project's keys (step 3)
+index.html          patient form              →  https://YOUR-PROJECT-ID.web.app
+admin.html          admin: list, edit, print  →  https://YOUR-PROJECT-ID.web.app/admin.html
+firebase-config.js  your project's keys (step 3)
 firestore.rules          who may read/write (step 5)
 ```
 
@@ -20,7 +20,7 @@ firestore.rules          who may read/write (step 5)
 
 ## 3. Connect the pages to your project
 1. **Project settings** (gear icon) → **General** → *Your apps* → click the **Web `</>`** icon → nickname `MSS Intake` → Register (no hosting checkbox needed).
-2. Copy the `firebaseConfig` values it shows into **`public/firebase-config.js`** (replace every `PASTE_...`).
+2. Copy the `firebaseConfig` values it shows into **`firebase-config.js`** (replace every `PASTE_...`).
 3. Open **`.firebaserc`** and replace `PASTE_PROJECT_ID` with your Project ID (shown in Project settings).
 
 ## 4. Create the admin login
@@ -44,6 +44,11 @@ More than one admin: `['mss.admin@gmail.com', 'mss.staff@gmail.com']`.
    - Admin link: `https://mss-intake.web.app/admin.html`
 
 After any later change (new admin email, edited form), run `firebase deploy` again.
+
+**Using GitHub Pages instead of Firebase Hosting:** repo **Settings → Pages → Deploy from a branch → `main` / root**.
+The patient link becomes `https://jmacailao.github.io/LGMCQUESTIONAIRE/` and the admin link `…/admin.html`.
+Then add `jmacailao.github.io` under Firebase **Authentication → Settings → Authorized domains** so the admin can sign in,
+and publish the rules in the Firebase console (**Firestore → Rules** → paste `firestore.rules` → Publish).
 
 ## 7. Test before using with patients
 1. Open the patient link on a phone, fill in a test patient, tap **Submit** → you get a reference no.
