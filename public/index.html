@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MSS General Intake Sheet</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="styles.css">
+<style>
+.done{max-width:520px;margin:40px auto;text-align:center;padding:0 16px}
+.done .ok{width:72px;height:72px;border-radius:50%;background:#e3f4ea;display:grid;place-items:center;margin:0 auto 14px}
+.done h1{font-size:24px;margin:0 0 6px;color:var(--navy)}
+.done .ref{display:inline-block;font:700 22px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.12em;background:#fff;border:1px dashed var(--navy-2);border-radius:12px;padding:12px 18px;margin:14px 0}
+.done p{color:var(--muted)}
+.err-box{background:#fde8e9;color:var(--red);border-radius:12px;padding:10px 12px;font-size:14px;margin-top:10px}
+.b[disabled]{opacity:.6}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <div class="brand"><b>MEDICAL SOCIAL SERVICE</b><span>General Intake Sheet</span></div>
+  </div>
+  <nav class="sec" id="navWrap"><div class="in" id="secNav"></div></nav>
+</header>
+
+<main id="formView">
+  <div class="notice"><b>Para sa pasyente / For the patient:</b> Please answer what you can and leave blank anything you don't know. Tap <b>Submit</b> at the bottom when done. Your answers go only to the Medical Social Service office.<br><br>(Sagutan ang alam ninyo. Iwanang blangko ang hindi alam. Pindutin ang <b>Submit</b> kapag tapos na.)</div>
+  <form id="form" autocomplete="off" onsubmit="return false"></form>
+  <div id="formErr"></div>
+</main>
+
+<div class="done hidden" id="doneView">
+  <div class="ok"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#1f7a4d" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+  <h1>Salamat! Submitted.</h1>
+  <p>Your intake sheet was sent to the Medical Social Service office.<br>Please proceed to the MSS window and give your name.</p>
+  <div>Reference no.</div>
+  <div class="ref" id="refNo"></div>
+  <p>(Naipadala na ang inyong sagot. Pumunta sa MSS window at sabihin ang inyong pangalan.)</p>
+  <button class="b sec" id="btnAnother" type="button" style="max-width:320px;width:100%">Fill in another form</button>
+</div>
+
+<div class="done hidden" id="setupView">
+  <h1>Setup not finished</h1>
+  <p>Paste your Firebase config into <b>firebase-config.js</b>, then deploy again. See the setup guide.</p>
+</div>
+
+<div class="bar" id="bar"><div class="in">
+  <button class="b pri" id="btnSubmit" type="button">Submit</button>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script>window.MODE = "patient";</script>
+<script src="core.js"></script>
+<script type="module">
+import { configured, db, collection, addDoc, serverTimestamp } from "./firebase.js";
+{
+  const DRAFT = "mss_patient_draft_v1";
+  const show = (id, on) => document.getElementById(id).classList.toggle("hidden", !on);
+
+  window.onDirty = () => {
+    clearTimeout(window._dt);
+    window._dt = setTimeout(() => { try { localStorage.setItem(DRAFT, JSON.stringify({ data, famCount })); } catch (e) {} }, 400);
+  };
+
+  function start(fresh) {
+    let d = null;
+    if (!fresh) { try { d = JSON.parse(localStorage.getItem(DRAFT)); } catch (e) {} }
+    loadData(d ? d.data : {}, d ? d.famCount : 1);
+    show("formView", true); show("bar", true); show("navWrap", true); show("doneView", false);
+    window.scrollTo(0, 0);
+  }
+
+  function problem(msg, key) {
+    const box = document.getElementById("formErr");
+    box.innerHTML = ""; box.append(h("div", { class: "err-box" }, msg));
+    const el = key && (document.querySelector(`[data-k="${key}"]`) || document.querySelector(`[data-c="${key}"]`));
+    if (el) {
+      el.closest(".f")?.classList.add("err");
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      setTimeout(() => el.closest(".f")?.classList.remove("err"), 3000);
+    }
+    toast(msg);
+  }
+
+  async function submit() {
+    if (!configured) return;
+    if (!data.client_last_name) return problem("Please enter the patient's last name (Apelyido).", "client_last_name");
+    if (!data.client_first_name) return problem("Please enter the patient's first name (Pangalan).", "client_first_name");
+    if (!data.certify_agree) return problem("Please tick the certification box before submitting.", "certify_agree");
+    document.getElementById("formErr").innerHTML = "";
+    const btn = document.getElementById("btnSubmit");
+    btn.disabled = true; btn.textContent = "Sending…";
+    try {
+      const send = addDoc(collection(db, "intakes"), {
+        data: cleanData(data), name: patientName(data), status: "new", submittedAt: serverTimestamp()
+      });
+      const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 25000));
+      const ref = await Promise.race([send, timeout]);
+      try { localStorage.removeItem(DRAFT); } catch (e) {}
+      document.getElementById("refNo").textContent = ref.id.slice(0, 6).toUpperCase();
+      show("formView", false); show("bar", false); show("navWrap", false); show("doneView", true);
+      window.scrollTo(0, 0);
+    } catch (e) {
+      console.error(e);
+      problem(e.message === "timeout"
+        ? "Could not send — please check your internet connection and tap Submit again. Your answers are kept."
+        : "Could not send your form. Please tap Submit again, or ask the MSS staff for help.");
+    } finally {
+      btn.disabled = false; btn.textContent = "Submit";
+    }
+  }
+
+  document.getElementById("btnSubmit").onclick = submit;
+  document.getElementById("btnAnother").onclick = () => start(true);
+
+  if (!configured) { show("formView", false); show("bar", false); show("navWrap", false); show("setupView", true); }
+  else start(false);
+}
+</script>
+</body>
+</html>

@@ -1,1 +1,63 @@
 # LGMCQUESTIONAIRE
+
+
+Patients fill in the intake form on their phones. Answers are saved in your Firebase (Firestore) database.
+The admin signs in, sees new intakes live, completes the staff part (E, F, control no.) and prints on the original sheet.
+
+```
+public/index.html        patient form          →  https://YOUR-PROJECT-ID.web.app
+public/admin.html        admin: list, edit, print  →  https://YOUR-PROJECT-ID.web.app/admin.html
+public/firebase-config.js  your project's keys (step 3)
+firestore.rules          who may read/write (step 5)
+```
+
+## 1. Create the Firebase project
+1. Go to https://console.firebase.google.com and sign in with the clinic's Google account.
+2. **Create a project**, e.g. `mss-intake`. Google Analytics is not needed. The free **Spark** plan is enough.
+
+## 2. Create the database
+**Build → Firestore Database → Create database** → choose **Production mode** → location **asia-southeast1 (Singapore)** → Create.
+
+## 3. Connect the pages to your project
+1. **Project settings** (gear icon) → **General** → *Your apps* → click the **Web `</>`** icon → nickname `MSS Intake` → Register (no hosting checkbox needed).
+2. Copy the `firebaseConfig` values it shows into **`public/firebase-config.js`** (replace every `PASTE_...`).
+3. Open **`.firebaserc`** and replace `PASTE_PROJECT_ID` with your Project ID (shown in Project settings).
+
+## 4. Create the admin login
+**Build → Authentication → Get started → Email/Password → Enable → Save.**
+Then **Users → Add user**: the admin's email and a strong password.
+
+## 5. Allow only the admin to see answers
+Open **`firestore.rules`** and change `'admin@example.com'` to the admin's email, in lowercase.
+More than one admin: `['mss.admin@gmail.com', 'mss.staff@gmail.com']`.
+
+## 6. Put it online (one time, about 10 minutes)
+1. Install **Node.js LTS** from https://nodejs.org.
+2. Open a terminal / Command Prompt **inside this folder** and run:
+   ```
+   npm install -g firebase-tools
+   firebase login
+   firebase deploy
+   ```
+3. It prints your **Hosting URL**, e.g. `https://mss-intake.web.app`.
+   - Patient link: `https://mss-intake.web.app` — print it as a QR code for the MSS window.
+   - Admin link: `https://mss-intake.web.app/admin.html`
+
+After any later change (new admin email, edited form), run `firebase deploy` again.
+
+## 7. Test before using with patients
+1. Open the patient link on a phone, fill in a test patient, tap **Submit** → you get a reference no.
+2. Open the admin link, sign in → the test patient shows under **New**.
+3. Open it, fill in **For MSS staff only**, **Save**, then **Print**.
+4. Delete the test record.
+
+## Printing tips
+- Paper: **Letter / short bond (8.5 × 11 in)**, margins **None** or **Default**, scale **100%**.
+- Turn off **Headers and footers** so the browser doesn't add the date and web address.
+- **Preview** shows the filled sheet before printing. Printing marks the record **Printed**.
+
+## Security and privacy
+- Patients can only *send* a new form. They cannot see, change or delete any answers, including their own.
+- Only the emails listed in `firestore.rules` can read, edit, print or delete records, after signing in.
+- Records hold health and income details. Keep the admin password private, sign out on shared computers, and remove old records according to your office's records policy (Data Privacy Act).
+- Optional: add **App Check** (Build → App Check) to block automated spam submissions.

@@ -1,0 +1,31 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // >>> Put the admin login email(s) here, lowercase, in quotes, separated by commas <<<
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email in ['admin@example.com'];
+    }
+
+    // What a patient is allowed to send: one new intake, nothing else
+    function isPatientSubmission() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['data', 'name', 'status', 'submittedAt'])
+        && d.status == 'new'
+        && d.submittedAt == request.time
+        && d.name is string && d.name.size() > 0 && d.name.size() < 200
+        && d.data is map && d.data.size() < 250;
+    }
+
+    match /intakes/{id} {
+      allow create: if isPatientSubmission() || isAdmin();
+      // Patients can never read, change or delete answers - only the admin can
+      allow read, update, delete: if isAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MSS Intake Admin</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="styles.css">
+<style>
+.login{max-width:400px;margin:56px auto;padding:0 16px}
+.login .card{padding:22px}
+.login h1{font-size:22px;margin:0 0 4px;color:var(--navy)}
+.login p{margin:0 0 16px;color:var(--muted);font-size:14px}
+.login .f{margin-bottom:12px}
+.msg{font-size:14px;margin-top:10px;color:var(--red);min-height:1.2em}
+.tabs{display:flex;gap:6px;margin:0 0 10px}
+.tab{flex:1;border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 6px;cursor:pointer;font-weight:600;color:var(--muted)}
+.tab.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.tab span{font-weight:500;opacity:.8}
+.list{background:#fff;border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;padding:12px 14px;border-top:1px solid var(--line);cursor:pointer}
+.row:first-child{border-top:0}
+.row:hover{background:#f7f9fd}
+.row .who{flex:1;min-width:0}
+.row .who b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .who span{font-size:13px;color:var(--muted)}
+.row .go{color:var(--navy-2);font-weight:600;font-size:14px}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;border-radius:999px;padding:2px 8px;margin-left:6px;vertical-align:1px}
+.tag.new{background:#fde8e9;color:var(--red)}.tag.done{background:#e3f4ea;color:var(--ok)}
+.empty{color:var(--muted);text-align:center;padding:28px 0}
+.livedot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#3ccf7a;margin-right:6px;vertical-align:1px}
+.toolbar{display:flex;gap:8px;margin-bottom:10px}
+.toolbar input{flex:1}
+.b.danger{background:#fde8e9;color:var(--red);flex:0 0 auto;padding:12px 14px}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <button class="tb hidden" id="btnBack" type="button">‹ Back</button>
+    <div class="brand"><b>MSS ADMIN</b><span id="sub">Intake sheets</span></div>
+    <button class="tb hidden" id="btnWalkin" type="button">+ Walk-in</button>
+    <button class="tb hidden" id="btnOut" type="button">Sign out</button>
+  </div>
+  <nav class="sec hidden" id="navWrap"><div class="in" id="secNav"></div></nav>
+</header>
+
+<!-- login -->
+<div class="login hidden" id="loginView">
+  <section class="card">
+    <h1>Admin sign in</h1>
+    <p>Medical Social Service · intake sheets</p>
+    <form id="loginForm">
+      <div class="f"><label class="l" for="em">Email</label><input class="x" id="em" type="email" autocomplete="username" required></div>
+      <div class="f"><label class="l" for="pw">Password</label><input class="x" id="pw" type="password" autocomplete="current-password" required></div>
+      <button class="b pri" style="width:100%" type="submit" id="btnLogin">Sign in</button>
+      <div class="msg" id="loginMsg"></div>
+    </form>
+  </section>
+</div>
+
+<!-- list -->
+<main class="hidden" id="listView">
+  <div class="status"><span class="livedot"></span><span id="liveTxt">Live — new submissions appear automatically</span></div>
+  <div class="tabs" id="tabs">
+    <button class="tab on" data-f="new" type="button">New <span id="cNew"></span></button>
+    <button class="tab" data-f="printed" type="button">Printed <span id="cPrinted"></span></button>
+    <button class="tab" data-f="all" type="button">All <span id="cAll"></span></button>
+  </div>
+  <div class="toolbar"><input class="x" id="q" placeholder="Search name, reference or control no."></div>
+  <div class="list" id="list"></div>
+</main>
+
+<!-- editor -->
+<main class="hidden" id="editView">
+  <div class="status" id="status"></div>
+  <form id="form" autocomplete="off" onsubmit="return false"></form>
+</main>
+<div class="bar hidden" id="bar"><div class="in">
+  <button class="b danger" id="btnDelete" type="button" title="Delete this intake">Delete</button>
+  <button class="b sec" id="btnPreview" type="button">Preview</button>
+  <button class="b sec" id="btnPrint" type="button">Print</button>
+  <button class="b pri" id="btnSave" type="button">Save</button>
+</div></div>
+
+<div class="done hidden" id="setupView" style="max-width:520px;margin:48px auto;text-align:center;padding:0 16px">
+  <h1 style="color:var(--navy)">Setup not finished</h1>
+  <p style="color:var(--muted)">Paste your Firebase config into <b>firebase-config.js</b>, then deploy again. See the setup guide.</p>
+</div>
+
+<div id="previewWrap" class="hidden">
+  <div class="pv-bar"><b>Print preview</b>
+    <button class="tb" id="pvPrint" type="button">Print</button>
+    <button class="tb" id="pvClose" type="button">Close</button></div>
+  <div id="sheetHolder"></div>
+</div>
+<div id="printRoot" style="display:none"></div>
+<div id="sheet"></div>
+<div class="toast" id="toast"></div>
+
+<script>window.MODE = "admin";</script>
+<script src="core.js"></script>
+<script src="fields.js"></script>
+<script src="print.js"></script>
+<script type="module">
+import { configured, app, db, collection, query, orderBy, limit, onSnapshot, doc, addDoc, updateDoc, deleteDoc, serverTimestamp }
+  from "./firebase.js";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+{
+  const $id = id => document.getElementById(id);
+  const VIEWS = ["loginView", "listView", "editView", "bar", "navWrap", "btnBack", "btnWalkin", "btnOut", "setupView"];
+  function view(name) {
+    const on = { login: ["loginView"], list: ["listView", "btnWalkin", "btnOut"], edit: ["editView", "bar", "navWrap", "btnBack"], setup: ["setupView"] }[name];
+    VIEWS.forEach(v => $id(v).classList.toggle("hidden", !on.includes(v)));
+    $id("sub").textContent = name === "edit" ? (currentId ? "Intake sheet" : "New walk-in") : "Intake sheets";
+    window.scrollTo(0, 0);
+  }
+  if (!configured) { view("setup"); throw new Error("Firebase not configured"); }
+
+  const auth = getAuth(app);
+  const col = collection(db, "intakes");
+  let docs = [], filter = "new", unsub = null, current = null;
+
+  const fmtWhen = ts => ts ? ts.toDate().toLocaleString("en-PH", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "sending…";
+  const refOf = id => id.slice(0, 6).toUpperCase();
+
+  /* ----- auth ----- */
+  $id("loginForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    $id("loginMsg").textContent = ""; $id("btnLogin").disabled = true;
+    try { await signInWithEmailAndPassword(auth, $id("em").value.trim(), $id("pw").value); }
+    catch (err) { $id("loginMsg").textContent = "Wrong email or password."; console.error(err); }
+    finally { $id("btnLogin").disabled = false; }
+  });
+  $id("btnOut").onclick = () => signOut(auth);
+  onAuthStateChanged(auth, user => {
+    if (unsub) { unsub(); unsub = null; }
+    if (!user) { docs = []; view("login"); return; }
+    view("list"); listen();
+  });
+
+  /* ----- live list ----- */
+  function listen() {
+    $id("list").innerHTML = '<div class="empty">Loading…</div>';
+    unsub = onSnapshot(query(col, orderBy("submittedAt", "desc"), limit(500)), snap => {
+      docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      $id("liveTxt").textContent = "Live — new submissions appear automatically";
+      renderList();
+    }, err => {
+      console.error(err);
+      $id("list").innerHTML = "";
+      $id("list").append(h("div", { class: "empty" }, err.code === "permission-denied"
+        ? "This account is not allowed to see intake sheets. Add its email to the admin list in firestore.rules and deploy again."
+        : "Could not load intake sheets. Check the internet connection."));
+    });
+  }
+  function renderList() {
+    const q = $id("q").value.trim().toLowerCase();
+    const isPrinted = d => d.status === "printed";
+    $id("cNew").textContent = docs.filter(d => !isPrinted(d)).length;
+    $id("cPrinted").textContent = docs.filter(isPrinted).length;
+    $id("cAll").textContent = docs.length;
+    const rows = docs.filter(d => filter === "all" || (filter === "printed") === isPrinted(d))
+      .filter(d => !q || [d.name, refOf(d.id), d.control].join(" ").toLowerCase().includes(q));
+    const L = $id("list"); L.innerHTML = "";
+    if (!rows.length) { L.append(h("div", { class: "empty" }, q ? "No matches" : filter === "new" ? "No new intake sheets" : "Nothing here yet")); return; }
+    rows.forEach(d => L.append(h("div", { class: "row", role: "button", tabindex: "0", onclick: () => openDoc(d.id), onkeydown: e => { if (e.key === "Enter") openDoc(d.id); } },
+      h("div", { class: "who" },
+        h("b", {}, d.name || "(no name)", isPrinted(d) ? h("span", { class: "tag done" }, "Printed") : h("span", { class: "tag new" }, "New")),
+        h("span", {}, `${fmtWhen(d.submittedAt)} · Ref ${refOf(d.id)}${d.control ? " · Control " + d.control : ""}`)),
+      h("span", { class: "go" }, "Open ›"))));
+  }
+  $id("tabs").addEventListener("click", e => {
+    const t = e.target.closest(".tab"); if (!t) return;
+    filter = t.dataset.f; document.querySelectorAll(".tab").forEach(x => x.classList.toggle("on", x === t)); renderList();
+  });
+  $id("q").oninput = renderList;
+
+  /* ----- editor ----- */
+  function setStatus() {
+    $id("status").textContent = current
+      ? `Ref ${refOf(current.id)} · submitted ${fmtWhen(current.submittedAt)}${current.status === "printed" ? " · printed" : ""}${dirty ? " · unsaved changes" : ""}`
+      : (dirty ? "New walk-in · not saved yet" : "New walk-in");
+  }
+  window.onDirty = setStatus;
+  function openDoc(id) {
+    const d = docs.find(x => x.id === id); if (!d) return;
+    current = d; currentId = id;
+    const data0 = Object.assign({}, d.data || {});
+    if (!data0.date_of_intake && d.submittedAt) {
+      const t = d.submittedAt.toDate(), p = n => String(n).padStart(2, "0");
+      data0.date_of_intake = `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}`;
+      data0.time_of_interview = `${p(t.getHours())}:${p(t.getMinutes())}`;
+    }
+    if (!data0.client_printed_name) data0.client_printed_name = [data0.client_first_name, data0.client_middle_name, data0.client_last_name, data0.client_extension].filter(Boolean).join(" ");
+    data0._akoManual = true; data0._nameManual = true;
+    loadData(data0); view("edit"); setStatus();
+  }
+  function newWalkin() {
+    current = null; currentId = null;
+    loadData({ date_of_intake: today(), time_of_interview: nowTime() }); view("edit"); setStatus();
+  }
+  function leaveEdit() {
+    if (dirty && !confirm("Go back without saving your changes?")) return;
+    dirty = false; current = null; currentId = null; view("list"); renderList();
+  }
+  async function save(extra = {}) {
+    if (!(data.client_last_name || data.client_first_name)) { toast("Enter the patient's name first"); return false; }
+    const payload = { data: cleanData(data), name: patientName(data), control: data.control_no || "", updatedAt: serverTimestamp(), ...extra };
+    try {
+      if (currentId) await updateDoc(doc(db, "intakes", currentId), payload);
+      else {
+        const ref = await addDoc(col, { status: "new", submittedAt: serverTimestamp(), ...payload });
+        currentId = ref.id; current = { id: ref.id, submittedAt: null, status: "new" };
+      }
+      dirty = false; if (current && extra.status) current.status = extra.status; setStatus();
+      return true;
+    } catch (e) { console.error(e); alert("Could not save. Check the internet connection and try again."); return false; }
+  }
+  $id("btnSave").onclick = async () => { if (await save()) toast("Saved"); };
+  $id("btnPrint").onclick = $id("pvPrint").onclick = () => doPrint();
+  $id("btnPreview").onclick = openPreview;
+  $id("pvClose").onclick = closePreview;
+  window.onPrinted = () => { save({ status: "printed", printedAt: serverTimestamp() }); };
+  $id("btnDelete").onclick = async () => {
+    if (!currentId) { dirty = false; leaveEdit(); return; }
+    if (!confirm(`Delete the intake sheet of ${patientName(data) || "this patient"}? This cannot be undone.`)) return;
+    try { await deleteDoc(doc(db, "intakes", currentId)); dirty = false; toast("Deleted"); leaveEdit(); }
+    catch (e) { console.error(e); alert("Could not delete. Try again."); }
+  };
+  $id("btnBack").onclick = leaveEdit;
+  $id("btnWalkin").onclick = newWalkin;
+  window.addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+}
+</script>
+</body>
+</html>
