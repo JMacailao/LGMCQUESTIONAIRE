@@ -13,6 +13,9 @@
 .login p{margin:0 0 16px;color:var(--muted);font-size:14px}
 .login .f{margin-bottom:12px}
 .msg{font-size:14px;margin-top:10px;color:var(--red);min-height:1.2em}
+.gbtn{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;background:#fff;border:1px solid #c9d2df;border-radius:12px;min-height:50px;font-weight:600;cursor:pointer;color:#1f1f1f}
+.gbtn:hover{background:#f7f9fd}.gbtn[disabled]{opacity:.6}
+.who-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;color:var(--muted);margin:-4px 2px 10px}
 .tabs{display:flex;gap:6px;margin:0 0 10px}
 .tab{flex:1;border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 6px;cursor:pointer;font-weight:600;color:var(--muted)}
 .tab.on{background:var(--navy);border-color:var(--navy);color:#fff}
@@ -50,17 +53,16 @@
   <section class="card">
     <h1>Admin sign in</h1>
     <p>Medical Social Service · intake sheets</p>
-    <form id="loginForm">
-      <div class="f"><label class="l" for="em">Email</label><input class="x" id="em" type="email" autocomplete="username" required></div>
-      <div class="f"><label class="l" for="pw">Password</label><input class="x" id="pw" type="password" autocomplete="current-password" required></div>
-      <button class="b pri" style="width:100%" type="submit" id="btnLogin">Sign in</button>
-      <div class="msg" id="loginMsg"></div>
-    </form>
+    <button class="gbtn" type="button" id="btnLogin">
+      <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.7 6c4.5-4.2 6.9-10.3 6.9-17.7z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.2 1.5-5 2.3-8.2 2.3-6.2 0-11.5-4.1-13.4-9.8l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>
+      Sign in with Google</button>
+    <div class="msg" id="loginMsg"></div>
   </section>
 </div>
 
 <!-- list -->
 <main class="hidden" id="listView">
+  <div class="who-bar"><span>Signed in as <b id="whoEmail"></b></span></div>
   <div class="status"><span class="livedot"></span><span id="liveTxt">Live — new submissions appear automatically</span></div>
   <div class="tabs" id="tabs">
     <button class="tab on" data-f="new" type="button">New <span id="cNew"></span></button>
@@ -105,7 +107,7 @@
 <script type="module">
 import { configured, app, db, collection, query, orderBy, limit, onSnapshot, doc, addDoc, updateDoc, deleteDoc, serverTimestamp }
   from "./firebase.js";
-import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut }
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 {
   const $id = id => document.getElementById(id);
@@ -126,17 +128,33 @@ import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut }
   const refOf = id => id.slice(0, 6).toUpperCase();
 
   /* ----- auth ----- */
-  $id("loginForm").addEventListener("submit", async e => {
-    e.preventDefault();
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  const loginMsg = (err) => {
+    console.error(err);
+    const c = err && err.code || "";
+    $id("loginMsg").textContent =
+      c === "auth/unauthorized-domain" ? "This web address is not allowed yet. In Firebase: Authentication → Settings → Authorized domains → add it."
+      : c === "auth/operation-not-allowed" ? "Google sign-in is not turned on. In Firebase: Authentication → Sign-in method → Google → Enable."
+      : c === "auth/popup-closed-by-user" || c === "auth/cancelled-popup-request" ? ""
+      : "Could not sign in. Please try again.";
+  };
+  $id("btnLogin").onclick = async () => {
     $id("loginMsg").textContent = ""; $id("btnLogin").disabled = true;
-    try { await signInWithEmailAndPassword(auth, $id("em").value.trim(), $id("pw").value); }
-    catch (err) { $id("loginMsg").textContent = "Wrong email or password."; console.error(err); }
-    finally { $id("btnLogin").disabled = false; }
-  });
+    try { await signInWithPopup(auth, provider); }
+    catch (err) {
+      // Popup blocked (common on phones / in-app browsers): use a full-page redirect instead
+      if (err && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
+        try { await signInWithRedirect(auth, provider); return; } catch (e2) { loginMsg(e2); }
+      } else loginMsg(err);
+    } finally { $id("btnLogin").disabled = false; }
+  };
+  getRedirectResult(auth).catch(loginMsg);
   $id("btnOut").onclick = () => signOut(auth);
   onAuthStateChanged(auth, user => {
     if (unsub) { unsub(); unsub = null; }
     if (!user) { docs = []; view("login"); return; }
+    $id("whoEmail").textContent = user.email || "";
     view("list"); listen();
   });
 
@@ -151,7 +169,7 @@ import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut }
       console.error(err);
       $id("list").innerHTML = "";
       $id("list").append(h("div", { class: "empty" }, err.code === "permission-denied"
-        ? "This account is not allowed to see intake sheets. Add its email to the admin list in firestore.rules and deploy again."
+        ? `${auth.currentUser?.email || "This Google account"} is not allowed to see intake sheets. Sign out and use an admin account, or add this email to the admin list in firestore.rules and publish the rules again.`
         : "Could not load intake sheets. Check the internet connection."));
     });
   }

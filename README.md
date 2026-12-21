@@ -23,12 +23,13 @@ firestore.rules          who may read/write (step 5)
 2. Copy the `firebaseConfig` values it shows into **`firebase-config.js`** (replace every `PASTE_...`).
 3. Open **`.firebaserc`** and replace `PASTE_PROJECT_ID` with your Project ID (shown in Project settings).
 
-## 4. Create the admin login
-**Build → Authentication → Get started → Email/Password → Enable → Save.**
-Then **Users → Add user**: the admin's email and a strong password.
+## 4. Turn on Google sign-in for the admin
+**Build → Authentication → Get started → Sign-in method → Google → Enable** → choose a support email → **Save**.
+No passwords to create: the admin signs in with their own Google account (Gmail or the hospital's Google Workspace).
 
 ## 5. Allow only the admin to see answers
-Open **`firestore.rules`** and change `'admin@example.com'` to the admin's email, in lowercase.
+Open **`firestore.rules`** and change `'admin@example.com'` to the admin's **Google account email**, in lowercase.
+Anyone can tap "Sign in with Google", but only the emails in this list can see or print patient records.
 More than one admin: `['mss.admin@gmail.com', 'mss.staff@gmail.com']`.
 
 ## 6. Put it online (one time, about 10 minutes)
@@ -52,7 +53,7 @@ and publish the rules in the Firebase console (**Firestore → Rules** → paste
 
 ## 7. Test before using with patients
 1. Open the patient link on a phone, fill in a test patient, tap **Submit** → you get a reference no.
-2. Open the admin link, sign in → the test patient shows under **New**.
+2. Open the admin link, tap **Sign in with Google** with the admin account → the test patient shows under **New**.
 3. Open it, fill in **For MSS staff only**, **Save**, then **Print**.
 4. Delete the test record.
 
@@ -64,5 +65,5 @@ and publish the rules in the Firebase console (**Firestore → Rules** → paste
 ## Security and privacy
 - Patients can only *send* a new form. They cannot see, change or delete any answers, including their own.
 - Only the emails listed in `firestore.rules` can read, edit, print or delete records, after signing in.
-- Records hold health and income details. Keep the admin password private, sign out on shared computers, and remove old records according to your office's records policy (Data Privacy Act).
+- Records hold health and income details. Turn on 2-Step Verification for the admin Google account, sign out on shared computers, and remove old records according to your office's records policy (Data Privacy Act).
 - Optional: add **App Check** (Build → App Check) to block automated spam submissions.

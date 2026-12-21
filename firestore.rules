@@ -2,9 +2,10 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // >>> Put the admin login email(s) here, lowercase, in quotes, separated by commas <<<
+    // >>> Put the admin Google account email(s) here, lowercase, in quotes, separated by commas <<<
     function isAdmin() {
       return request.auth != null
+        && request.auth.token.email_verified == true
         && request.auth.token.email in ['admin@example.com'];
     }
 
