@@ -17,7 +17,7 @@ service cloud.firestore {
     }
     function isAdmin() {
       return isOwner()
-        || (signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.token.email)));
+        || (signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower())));
     }
 
     // The main admin record. "create" only works while it does not exist yet,
@@ -35,12 +35,28 @@ service cloud.firestore {
 
     // Extra admins, added and removed by the main admin
     match /admins/{email} {
-      allow read: if isOwner() || (signedIn() && request.auth.token.email == email);
+      allow read: if isOwner() || (signedIn() && request.auth.token.email.lower() == email);
       allow create, update: if isOwner()
         && email == email.lower()
         && request.resource.data.keys().hasOnly(['email', 'addedBy', 'addedAt'])
         && request.resource.data.email == email;
       allow delete: if isOwner();
+    }
+
+    // Requests for admin access: anyone signed in with Google can ask for themselves,
+    // the main admin approves (adds them to admins) or declines (deletes the request)
+    match /requests/{email} {
+      allow read: if isOwner() || (signedIn() && request.auth.token.email.lower() == email);
+      allow create: if signedIn()
+        && email == request.auth.token.email.lower()
+        && !isAdmin()
+        && request.resource.data.keys().hasOnly(['email', 'name', 'uid', 'requestedAt'])
+        && request.resource.data.email == email
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.name is string && request.resource.data.name.size() <= 80
+        && request.resource.data.requestedAt == request.time;
+      allow update: if false;
+      allow delete: if isOwner() || (signedIn() && request.auth.token.email.lower() == email);
     }
 
     // ---- Patient intake sheets ----

@@ -35,8 +35,10 @@ No passwords to create: the admin signs in with their own Google account (Gmail 
 "Set up the admin" screen → **Yes, make this account the admin**. That account is the **main admin**.
 Do this yourself right after publishing, before sharing any links.
 
-The main admin can tap **Admins** (top bar) to add or remove other admins by their Google email.
-Everyone else who signs in sees "Not an admin" and cannot see any patient data.
+**New staff:** they open `admin.html`, sign in with Google and tap **Request admin access**.
+The main admin sees "1 person is asking for admin access" → **Review** → **Approve** or **Decline**.
+Once approved, the staff member's page opens by itself. Until then they cannot see any patient data.
+The main admin can also add or remove admins directly under **Admins** (top bar).
 
 To hand over the main admin later: Firebase console → Firestore Database → Data → `meta` → delete document `owner`.
 The next account to sign in to `admin.html` can then claim it.

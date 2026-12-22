@@ -15,6 +15,7 @@
 .msg{font-size:14px;margin-top:10px;color:var(--red);min-height:1.2em}
 .gbtn{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;background:#fff;border:1px solid #c9d2df;border-radius:12px;min-height:50px;font-weight:600;cursor:pointer;color:#1f1f1f}
 .gbtn:hover{background:#f7f9fd}.gbtn[disabled]{opacity:.6}
+.req-h{font-size:13px;font-weight:700;color:var(--red);margin:0 0 4px;text-transform:none}
 .who-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;color:var(--muted);margin:-4px 2px 10px}
 .tabs{display:flex;gap:6px;margin:0 0 10px}
 .tab{flex:1;border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 6px;cursor:pointer;font-weight:600;color:var(--muted)}
@@ -76,8 +77,9 @@
 <!-- not an admin -->
 <div class="login hidden" id="deniedView">
   <section class="card">
-    <h1>Not an admin</h1>
+    <h1>Not an admin yet</h1>
     <p id="deniedTxt"></p>
+    <div id="reqBox" style="margin-bottom:12px"></div>
     <button class="b sec" style="width:100%" type="button" id="btnDeniedOut">Sign out</button>
   </section>
 </div>
@@ -86,6 +88,7 @@
   <div class="sheet">
     <div class="sheet-h"><b>Admins</b><button class="lnk" id="admClose" type="button">Close</button></div>
     <div class="sheet-b">
+      <div id="reqSection"></div>
       <p style="margin:0 0 10px;color:var(--muted);font-size:14px">These Google accounts can see, print and delete patient intake sheets.</p>
       <div id="admList"></div>
       <div style="display:flex;gap:8px;margin-top:12px">
@@ -100,6 +103,7 @@
 <!-- list -->
 <main class="hidden" id="listView">
   <div class="who-bar"><span>Signed in as <b id="whoEmail"></b></span></div>
+  <div class="notice hidden" id="reqBanner" style="display:flex;align-items:center;gap:10px;justify-content:space-between"></div>
   <div class="status"><span class="livedot"></span><span id="liveTxt">Live — new submissions appear automatically</span></div>
   <div class="tabs" id="tabs">
     <button class="tab on" data-f="new" type="button">New <span id="cNew"></span></button>
@@ -160,7 +164,9 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signO
 
   const auth = getAuth(app);
   const col = collection(db, "intakes");
-  let docs = [], filter = "new", unsub = null, current = null, isOwner = false, unsubAdm = null;
+  let docs = [], filter = "new", unsub = null, current = null, isOwner = false, unsubAdm = null, subs = [], reqs = [];
+  const clearSubs = () => { subs.forEach(f => { try { f(); } catch (e) {} }); subs = []; };
+  const reqCol = collection(db, "requests");
   const ownerRef = doc(db, "meta", "owner");
 
   const fmtWhen = ts => ts ? ts.toDate().toLocaleString("en-PH", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "sending…";
@@ -201,7 +207,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signO
   onAuthStateChanged(auth, async user => {
     if (unsub) { unsub(); unsub = null; }
     if (unsubAdm) { unsubAdm(); unsubAdm = null; }
-    isOwner = false;
+    clearSubs(); reqs = []; isOwner = false;
     if (!user) { docs = []; view("login"); return; }
     $id("whoEmail").textContent = user.email || "";
     let owner;
@@ -213,7 +219,79 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signO
 
   function startAdmin(user, owner) {
     isOwner = owner.uid === user.uid;
+    $id("btnAdmins").textContent = "Admins"; $id("reqBanner").classList.add("hidden");
     view("list"); listen(owner);
+    if (isOwner) subs.push(onSnapshot(reqCol, snap => {
+      reqs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      renderReqs();
+    }, e => console.error(e)));
+  }
+
+  /* ----- access requests ----- */
+  // Main admin: see who is asking, approve or decline
+  function renderReqs() {
+    const n = reqs.length;
+    $id("btnAdmins").textContent = n ? `Admins (${n})` : "Admins";
+    const B = $id("reqBanner"); B.innerHTML = "";
+    B.classList.toggle("hidden", !n);
+    if (n) B.append(h("span", {}, h("b", {}, `${n} ${n === 1 ? "person is" : "people are"} asking for admin access.`)),
+      h("button", { class: "tb", type: "button", style: "background:var(--navy)", onclick: () => $id("btnAdmins").click() }, "Review"));
+    const S = $id("reqSection"); S.innerHTML = "";
+    if (!n) return;
+    S.append(h("p", { class: "req-h" }, "Waiting for approval"));
+    reqs.sort((a, b) => (a.requestedAt?.toMillis?.() || 0) - (b.requestedAt?.toMillis?.() || 0)).forEach(r => S.append(h("div", { class: "ritem" },
+      h("div", { class: "who" }, h("b", {}, r.id), h("span", {}, `${r.name ? r.name + " · " : ""}asked ${fmtWhen(r.requestedAt)}`)),
+      h("button", { class: "lnk", type: "button", style: "font-weight:700", onclick: () => approve(r.id) }, "Approve"),
+      h("button", { class: "lnk red", type: "button", onclick: () => decline(r.id) }, "Decline"))));
+    S.append(h("div", { style: "height:14px" }));
+  }
+  async function approve(em) {
+    try {
+      await setDoc(doc(db, "admins", em), { email: em, addedBy: auth.currentUser.email || "", addedAt: serverTimestamp() });
+      await deleteDoc(doc(db, "requests", em));
+      toast(`${em} is now an admin`);
+    } catch (e) { console.error(e); $id("admMsg").textContent = "Could not approve. Try again."; }
+  }
+  async function decline(em) {
+    if (!confirm(`Decline admin access for ${em}?`)) return;
+    try { await deleteDoc(doc(db, "requests", em)); toast("Request declined"); }
+    catch (e) { console.error(e); $id("admMsg").textContent = "Could not decline. Try again."; }
+  }
+
+  // Not an admin: ask for access, wait, and get in automatically once approved
+  function showDenied(user, owner) {
+    clearSubs();
+    const em = (user.email || "").toLowerCase();
+    const boss = owner && owner.email ? ` (${owner.email})` : "";
+    $id("deniedTxt").textContent = `${em} is not an admin yet. You can ask the main admin${boss} for access.`;
+    view("denied");
+    let wasPending = false;
+    const myReq = doc(db, "requests", em), myAdmin = doc(db, "admins", em);
+    subs.push(onSnapshot(myAdmin, s => {
+      if (s.exists()) { clearSubs(); toast("Approved — welcome!"); startAdmin(user, owner); }
+    }, () => {}));
+    subs.push(onSnapshot(myReq, async s => {
+      const box = $id("reqBox"); box.innerHTML = "";
+      if (s.exists()) {
+        wasPending = true;
+        const r = s.data();
+        box.append(h("div", { class: "notice", style: "margin:0 0 8px" },
+          h("b", {}, "Request sent. "), `Waiting for the main admin${boss} to approve. This page opens by itself once approved.`,
+          r.requestedAt ? h("div", { style: "font-size:12.5px;margin-top:4px" }, `Sent ${fmtWhen(r.requestedAt)}`) : null));
+        box.append(h("button", { class: "lnk red", type: "button", onclick: () => deleteDoc(myReq).catch(console.error) }, "Cancel request"));
+        return;
+      }
+      if (wasPending) {
+        const a = await getDoc(myAdmin).catch(() => null);
+        if (a && a.exists()) return; // approved: the admin listener takes over
+        box.append(h("div", { class: "err-msg msg", style: "margin:0 0 8px" }, "Your request was not approved. You can ask again or contact the main admin."));
+      }
+      box.append(h("button", { class: "b pri", style: "width:100%", type: "button", onclick: async e => {
+        e.target.disabled = true;
+        try { await setDoc(myReq, { email: em, name: (user.displayName || "").slice(0, 80), uid: user.uid, requestedAt: serverTimestamp() }); }
+        catch (err) { console.error(err); e.target.disabled = false; toast(err.code === "permission-denied" ? "Requests are not allowed yet — the rules need to be published." : "Could not send. Try again."); }
+      } }, "Request admin access"));
+    }, e => { console.error(e); $id("reqBox").textContent = e.code === "permission-denied" ? rulesMsg : ""; }));
   }
 
   // First Google account to confirm becomes the main admin (the rules only allow this while no admin exists)
@@ -270,10 +348,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signO
       renderList();
     }, err => {
       console.error(err);
-      if (err.code === "permission-denied") {
-        $id("deniedTxt").textContent = `${auth.currentUser?.email || "This Google account"} is not an admin. Ask the main admin${owner && owner.email ? " (" + owner.email + ")" : ""} to add you under Admins, or sign out and use an admin account.`;
-        view("denied"); return;
-      }
+      if (err.code === "permission-denied" && auth.currentUser) { showDenied(auth.currentUser, owner); return; }
       $id("list").innerHTML = "";
       $id("list").append(h("div", { class: "empty" }, "Could not load intake sheets. Check the internet connection."));
     });
