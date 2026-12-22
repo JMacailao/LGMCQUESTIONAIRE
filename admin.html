@@ -43,6 +43,7 @@
     <button class="tb hidden" id="btnBack" type="button">‹ Back</button>
     <div class="brand"><b>MSS ADMIN</b><span id="sub">Intake sheets</span></div>
     <button class="tb hidden" id="btnWalkin" type="button">+ Walk-in</button>
+    <button class="tb hidden" id="btnAdmins" type="button">Admins</button>
     <button class="tb hidden" id="btnOut" type="button">Sign out</button>
   </div>
   <nav class="sec hidden" id="navWrap"><div class="in" id="secNav"></div></nav>
@@ -58,6 +59,42 @@
       Sign in with Google</button>
     <div class="msg" id="loginMsg"></div>
   </section>
+</div>
+
+<!-- first admin -->
+<div class="login hidden" id="claimView">
+  <section class="card">
+    <h1>Set up the admin</h1>
+    <p>No admin has been set up yet. The first account to confirm becomes the main admin and can add other admins later.</p>
+    <p style="color:var(--ink)">Signed in as <b id="claimEmail"></b></p>
+    <button class="b pri" style="width:100%" type="button" id="btnClaim">Yes, make this account the admin</button>
+    <button class="lnk" style="width:100%;margin-top:6px" type="button" id="btnClaimOut">Use a different Google account</button>
+    <div class="msg" id="claimMsg"></div>
+  </section>
+</div>
+
+<!-- not an admin -->
+<div class="login hidden" id="deniedView">
+  <section class="card">
+    <h1>Not an admin</h1>
+    <p id="deniedTxt"></p>
+    <button class="b sec" style="width:100%" type="button" id="btnDeniedOut">Sign out</button>
+  </section>
+</div>
+
+<div id="adminsModal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="sheet">
+    <div class="sheet-h"><b>Admins</b><button class="lnk" id="admClose" type="button">Close</button></div>
+    <div class="sheet-b">
+      <p style="margin:0 0 10px;color:var(--muted);font-size:14px">These Google accounts can see, print and delete patient intake sheets.</p>
+      <div id="admList"></div>
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <input class="x" id="admEmail" type="email" placeholder="Google email to add" autocapitalize="none">
+        <button class="b pri" id="admAdd" type="button" style="flex:0 0 auto;padding:0 16px">Add</button>
+      </div>
+      <div class="msg" id="admMsg"></div>
+    </div>
+  </div>
 </div>
 
 <!-- list -->
@@ -105,15 +142,16 @@
 <script src="fields.js"></script>
 <script src="print.js"></script>
 <script type="module">
-import { configured, app, db, collection, query, orderBy, limit, onSnapshot, doc, addDoc, updateDoc, deleteDoc, serverTimestamp }
+import { configured, app, db, collection, query, orderBy, limit, onSnapshot, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, serverTimestamp }
   from "./firebase.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 {
   const $id = id => document.getElementById(id);
-  const VIEWS = ["loginView", "listView", "editView", "bar", "navWrap", "btnBack", "btnWalkin", "btnOut", "setupView"];
+  const VIEWS = ["loginView", "claimView", "deniedView", "listView", "editView", "bar", "navWrap", "btnBack", "btnWalkin", "btnAdmins", "btnOut", "setupView"];
   function view(name) {
-    const on = { login: ["loginView"], list: ["listView", "btnWalkin", "btnOut"], edit: ["editView", "bar", "navWrap", "btnBack"], setup: ["setupView"] }[name];
+    const on = { login: ["loginView"], claim: ["claimView"], denied: ["deniedView"], list: ["listView", "btnWalkin", "btnOut"].concat(isOwner ? ["btnAdmins"] : []),
+      edit: ["editView", "bar", "navWrap", "btnBack"], setup: ["setupView"] }[name];
     VIEWS.forEach(v => $id(v).classList.toggle("hidden", !on.includes(v)));
     $id("sub").textContent = name === "edit" ? (currentId ? "Intake sheet" : "New walk-in") : "Intake sheets";
     window.scrollTo(0, 0);
@@ -122,7 +160,8 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signO
 
   const auth = getAuth(app);
   const col = collection(db, "intakes");
-  let docs = [], filter = "new", unsub = null, current = null;
+  let docs = [], filter = "new", unsub = null, current = null, isOwner = false, unsubAdm = null;
+  const ownerRef = doc(db, "meta", "owner");
 
   const fmtWhen = ts => ts ? ts.toDate().toLocaleString("en-PH", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "sending…";
   const refOf = id => id.slice(0, 6).toUpperCase();
@@ -156,16 +195,74 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signO
     finally { $id("btnLogin").disabled = false; }
   };
 
-  $id("btnOut").onclick = () => signOut(auth);
-  onAuthStateChanged(auth, user => {
+  $id("btnOut").onclick = $id("btnClaimOut").onclick = $id("btnDeniedOut").onclick = () => signOut(auth);
+  const rulesMsg = "The Firestore rules are not published yet. In Firebase: Firestore Database → Rules → paste firestore.rules from the repo → Publish.";
+
+  onAuthStateChanged(auth, async user => {
     if (unsub) { unsub(); unsub = null; }
+    if (unsubAdm) { unsubAdm(); unsubAdm = null; }
+    isOwner = false;
     if (!user) { docs = []; view("login"); return; }
     $id("whoEmail").textContent = user.email || "";
-    view("list"); listen();
+    let owner;
+    try { owner = await getDoc(ownerRef); }
+    catch (e) { console.error(e); $id("deniedTxt").textContent = e.code === "permission-denied" ? rulesMsg : "Could not connect. Check the internet connection and reload."; view("denied"); return; }
+    if (!owner.exists()) { $id("claimEmail").textContent = user.email || ""; $id("claimMsg").textContent = ""; view("claim"); return; }
+    startAdmin(user, owner.data());
   });
 
+  function startAdmin(user, owner) {
+    isOwner = owner.uid === user.uid;
+    view("list"); listen(owner);
+  }
+
+  // First Google account to confirm becomes the main admin (the rules only allow this while no admin exists)
+  $id("btnClaim").onclick = async () => {
+    const user = auth.currentUser; if (!user) return;
+    $id("btnClaim").disabled = true; $id("claimMsg").textContent = "";
+    try {
+      await setDoc(ownerRef, { uid: user.uid, email: (user.email || "").toLowerCase(), claimedAt: serverTimestamp() });
+      toast("You are now the admin");
+      startAdmin(user, { uid: user.uid, email: user.email });
+    } catch (e) {
+      console.error(e);
+      const again = await getDoc(ownerRef).catch(() => null);
+      if (again && again.exists()) startAdmin(user, again.data());
+      else $id("claimMsg").textContent = e.code === "permission-denied" ? rulesMsg : "Could not set up the admin. Try again.";
+    } finally { $id("btnClaim").disabled = false; }
+  };
+
+  /* ----- manage admins (main admin only) ----- */
+  const admCol = collection(db, "admins");
+  $id("btnAdmins").onclick = () => {
+    $id("adminsModal").classList.remove("hidden"); $id("admMsg").textContent = "";
+    if (unsubAdm) return;
+    unsubAdm = onSnapshot(admCol, snap => renderAdmins(snap.docs.map(d => d.id)), e => { console.error(e); $id("admMsg").textContent = "Could not load the admin list."; });
+  };
+  $id("admClose").onclick = () => $id("adminsModal").classList.add("hidden");
+  $id("adminsModal").addEventListener("click", e => { if (e.target.id === "adminsModal") $id("adminsModal").classList.add("hidden"); });
+  function renderAdmins(emails) {
+    const L = $id("admList"); L.innerHTML = "";
+    L.append(h("div", { class: "ritem" }, h("div", { class: "who" }, h("b", {}, auth.currentUser?.email || ""), h("span", {}, "Main admin (you)"))));
+    emails.sort().forEach(em => L.append(h("div", { class: "ritem" },
+      h("div", { class: "who" }, h("b", {}, em), h("span", {}, "Admin")),
+      h("button", { class: "lnk red", type: "button", onclick: async () => {
+        if (!confirm(`Remove ${em} as admin?`)) return;
+        try { await deleteDoc(doc(db, "admins", em)); } catch (e) { console.error(e); $id("admMsg").textContent = "Could not remove. Try again."; }
+      } }, "Remove"))));
+  }
+  $id("admAdd").onclick = async () => {
+    const em = $id("admEmail").value.trim().toLowerCase();
+    $id("admMsg").textContent = "";
+    if (!/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(em)) { $id("admMsg").textContent = "Enter a valid Google email."; return; }
+    try {
+      await setDoc(doc(db, "admins", em), { email: em, addedBy: auth.currentUser.email || "", addedAt: serverTimestamp() });
+      $id("admEmail").value = ""; toast(`${em} can now sign in as admin`);
+    } catch (e) { console.error(e); $id("admMsg").textContent = "Could not add. Try again."; }
+  };
+
   /* ----- live list ----- */
-  function listen() {
+  function listen(owner) {
     $id("list").innerHTML = '<div class="empty">Loading…</div>';
     unsub = onSnapshot(query(col, orderBy("submittedAt", "desc"), limit(500)), snap => {
       docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -173,10 +270,12 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signO
       renderList();
     }, err => {
       console.error(err);
+      if (err.code === "permission-denied") {
+        $id("deniedTxt").textContent = `${auth.currentUser?.email || "This Google account"} is not an admin. Ask the main admin${owner && owner.email ? " (" + owner.email + ")" : ""} to add you under Admins, or sign out and use an admin account.`;
+        view("denied"); return;
+      }
       $id("list").innerHTML = "";
-      $id("list").append(h("div", { class: "empty" }, err.code === "permission-denied"
-        ? `${auth.currentUser?.email || "This Google account"} is not allowed to see intake sheets. Sign out and use an admin account, or add this email to the admin list in firestore.rules and publish the rules again.`
-        : "Could not load intake sheets. Check the internet connection."));
+      $id("list").append(h("div", { class: "empty" }, "Could not load intake sheets. Check the internet connection."));
     });
   }
   function renderList() {

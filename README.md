@@ -27,10 +27,19 @@ firestore.rules          who may read/write (step 5)
 **Build → Authentication → Get started → Sign-in method → Google → Enable** → choose a support email → **Save**.
 No passwords to create: the admin signs in with their own Google account (Gmail or the hospital's Google Workspace).
 
-## 5. Allow only the admin to see answers
-Open **`firestore.rules`** and change `'admin@example.com'` to the admin's **Google account email**, in lowercase.
-Anyone can tap "Sign in with Google", but only the emails in this list can see or print patient records.
-More than one admin: `['mss.admin@gmail.com', 'mss.staff@gmail.com']`.
+## 5. Publish the security rules (no emails to type)
+**Firestore Database → Rules** → delete what's there → paste all of **`firestore.rules`** → **Publish**.
+(`firebase deploy` also publishes them.)
+
+**Who becomes admin:** the **first Google account** that signs in to `admin.html` gets a
+"Set up the admin" screen → **Yes, make this account the admin**. That account is the **main admin**.
+Do this yourself right after publishing, before sharing any links.
+
+The main admin can tap **Admins** (top bar) to add or remove other admins by their Google email.
+Everyone else who signs in sees "Not an admin" and cannot see any patient data.
+
+To hand over the main admin later: Firebase console → Firestore Database → Data → `meta` → delete document `owner`.
+The next account to sign in to `admin.html` can then claim it.
 
 ## 6. Put it online (one time, about 10 minutes)
 1. Install **Node.js LTS** from https://nodejs.org.
@@ -64,6 +73,6 @@ and publish the rules in the Firebase console (**Firestore → Rules** → paste
 
 ## Security and privacy
 - Patients can only *send* a new form. They cannot see, change or delete any answers, including their own.
-- Only the emails listed in `firestore.rules` can read, edit, print or delete records, after signing in.
+- Only the main admin and the admins they add can read, edit, print or delete records, after signing in with Google.
 - Records hold health and income details. Turn on 2-Step Verification for the admin Google account, sign out on shared computers, and remove old records according to your office's records policy (Data Privacy Act).
 - Optional: add **App Check** (Build → App Check) to block automated spam submissions.
