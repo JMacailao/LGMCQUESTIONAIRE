@@ -62,6 +62,21 @@ The patient link becomes `https://jmacailao.github.io/LGMCQUESTIONAIRE/` and the
 Then add `jmacailao.github.io` under Firebase **Authentication → Settings → Authorized domains** so the admin can sign in,
 and publish the rules in the Firebase console (**Firestore → Rules** → paste `firestore.rules` → Publish).
 
+## Save intake sheets to Google Drive (optional)
+On an opened intake sheet the admin can tap **Save to Google Drive** (or **Download PDF**).
+The filled sheet is saved as a PDF, same layout as the printout, in a folder **MSS Intake Sheets** in the
+signed-in admin's own Google Drive. Saving the same patient again replaces their PDF, so there are no duplicates.
+Records saved to Drive show an **In Drive** tag in the list.
+
+One-time setup:
+1. Open https://console.cloud.google.com and pick your Firebase project at the top (e.g. `lgmcpatient`).
+2. **APIs & Services → Library** → search **Google Drive API** → **Enable**.
+3. The first time an admin taps **Save to Google Drive**, Google asks to allow access to Drive.
+   The app only asks for files it creates itself; it cannot see anything else in your Drive.
+   If Google shows "This app isn't verified", tap **Advanced → Continue** (it is your own project).
+
+Tip: to keep all PDFs in one place, let one account do the Drive saving, or share the **MSS Intake Sheets** folder with the other admins.
+
 ## 7. Test before using with patients
 1. Open the patient link on a phone, fill in a test patient, tap **Submit** → you get a reference no.
 2. Open the admin link, tap **Sign in with Google** with the admin account → the test patient shows under **New**.

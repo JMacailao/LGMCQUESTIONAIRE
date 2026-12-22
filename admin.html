@@ -16,6 +16,11 @@
 .gbtn{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;background:#fff;border:1px solid #c9d2df;border-radius:12px;min-height:50px;font-weight:600;cursor:pointer;color:#1f1f1f}
 .gbtn:hover{background:#f7f9fd}.gbtn[disabled]{opacity:.6}
 .req-h{font-size:13px;font-weight:700;color:var(--red);margin:0 0 4px;text-transform:none}
+.drivebar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;margin:0 0 14px}
+.drivebar .dtxt{flex:1 1 180px;font-size:14px;color:var(--muted)}
+.drivebar .dtxt a{color:var(--navy-2);font-weight:600}
+.drivebar .b{flex:0 0 auto;min-height:42px;padding:8px 14px}
+.tag.drive{background:#e8f0fe;color:#1a57c9}
 .who-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;color:var(--muted);margin:-4px 2px 10px}
 .tabs{display:flex;gap:6px;margin:0 0 10px}
 .tab{flex:1;border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 6px;cursor:pointer;font-weight:600;color:var(--muted)}
@@ -117,6 +122,11 @@
 <!-- editor -->
 <main class="hidden" id="editView">
   <div class="status" id="status"></div>
+  <div class="drivebar">
+    <div class="dtxt" id="driveTxt">Save this intake sheet as a PDF in Google Drive.</div>
+    <button class="b sec" id="btnPdf" type="button">Download PDF</button>
+    <button class="b pri" id="btnDrive" type="button">Save to Google Drive</button>
+  </div>
   <form id="form" autocomplete="off" onsubmit="return false"></form>
 </main>
 <div class="bar hidden" id="bar"><div class="in">
@@ -133,6 +143,7 @@
 
 <div id="previewWrap" class="hidden">
   <div class="pv-bar"><b>Print preview</b>
+    <button class="tb" id="pvDrive" type="button">Save to Drive</button>
     <button class="tb" id="pvPrint" type="button">Print</button>
     <button class="tb" id="pvClose" type="button">Close</button></div>
   <div id="sheetHolder"></div>
@@ -145,10 +156,11 @@
 <script src="core.js"></script>
 <script src="fields.js"></script>
 <script src="print.js"></script>
+<script src="pdf.js"></script>
 <script type="module">
 import { configured, app, db, collection, query, orderBy, limit, onSnapshot, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, serverTimestamp }
   from "./firebase.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut }
+import { getAuth, GoogleAuthProvider, signInWithPopup, reauthenticateWithPopup, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 {
   const $id = id => document.getElementById(id);
@@ -365,7 +377,8 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signO
     if (!rows.length) { L.append(h("div", { class: "empty" }, q ? "No matches" : filter === "new" ? "No new intake sheets" : "Nothing here yet")); return; }
     rows.forEach(d => L.append(h("div", { class: "row", role: "button", tabindex: "0", onclick: () => openDoc(d.id), onkeydown: e => { if (e.key === "Enter") openDoc(d.id); } },
       h("div", { class: "who" },
-        h("b", {}, d.name || "(no name)", isPrinted(d) ? h("span", { class: "tag done" }, "Printed") : h("span", { class: "tag new" }, "New")),
+        h("b", {}, d.name || "(no name)", isPrinted(d) ? h("span", { class: "tag done" }, "Printed") : h("span", { class: "tag new" }, "New"),
+          d.driveFileId ? h("span", { class: "tag drive" }, "In Drive") : null),
         h("span", {}, `${fmtWhen(d.submittedAt)} · Ref ${refOf(d.id)}${d.control ? " · Control " + d.control : ""}`)),
       h("span", { class: "go" }, "Open ›"))));
   }
@@ -393,11 +406,11 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signO
     }
     if (!data0.client_printed_name) data0.client_printed_name = [data0.client_first_name, data0.client_middle_name, data0.client_last_name, data0.client_extension].filter(Boolean).join(" ");
     data0._akoManual = true; data0._nameManual = true;
-    loadData(data0); view("edit"); setStatus();
+    loadData(data0); view("edit"); setStatus(); showDrive();
   }
   function newWalkin() {
     current = null; currentId = null;
-    loadData({ date_of_intake: today(), time_of_interview: nowTime() }); view("edit"); setStatus();
+    loadData({ date_of_intake: today(), time_of_interview: nowTime() }); view("edit"); setStatus(); showDrive();
   }
   function leaveEdit() {
     if (dirty && !confirm("Go back without saving your changes?")) return;
@@ -427,6 +440,112 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signO
     try { await deleteDoc(doc(db, "intakes", currentId)); dirty = false; toast("Deleted"); leaveEdit(); }
     catch (e) { console.error(e); alert("Could not delete. Try again."); }
   };
+  /* ----- PDF + Google Drive ----- */
+  function showDrive() {
+    const T = $id("driveTxt"); T.innerHTML = "";
+    const link = current && current.driveLink;
+    if (link && /^https:\/\//.test(link)) T.append("Saved to Google Drive · ", h("a", { href: link, target: "_blank", rel: "noopener" }, "Open file"));
+    else T.append("Save this intake sheet as a PDF in Google Drive.");
+    $id("btnDrive").textContent = link ? "Update in Drive" : "Save to Google Drive";
+  }
+  const makePdf = () => buildPdf();
+  $id("btnPdf").onclick = async () => {
+    try {
+      const blob = await makePdf();
+      const a = h("a", { href: URL.createObjectURL(blob), download: pdfFileName(currentId ? refOf(currentId) : "") });
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    } catch (e) { console.error(e); alert("Could not make the PDF. Try again."); }
+  };
+
+  const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file"; // only files this app creates
+  let driveTok = null;
+  async function driveToken(force) {
+    const user = auth.currentUser;
+    if (!driveTok) { try { driveTok = JSON.parse(sessionStorage.getItem("mss_drive_tok") || "null"); } catch (e) {} }
+    if (!force && driveTok && driveTok.exp > Date.now() + 60000 && driveTok.uid === user.uid) return driveTok.t;
+    const pr = new GoogleAuthProvider();
+    pr.addScope(DRIVE_SCOPE);
+    pr.setCustomParameters({ login_hint: user.email || "" });
+    const res = await reauthenticateWithPopup(user, pr);   // opens Google's consent window (once per hour at most)
+    const cred = GoogleAuthProvider.credentialFromResult(res);
+    if (!cred || !cred.accessToken) throw Object.assign(new Error("no token"), { code: "drive/no-token" });
+    driveTok = { t: cred.accessToken, exp: Date.now() + 50 * 60000, uid: user.uid };
+    try { sessionStorage.setItem("mss_drive_tok", JSON.stringify(driveTok)); } catch (e) {}
+    return driveTok.t;
+  }
+  async function gapi(url, opts = {}) {
+    const r = await fetch(url, { ...opts, headers: { Authorization: "Bearer " + driveTok.t, ...(opts.headers || {}) } });
+    if (r.ok) return r.status === 204 ? {} : r.json();
+    let body = {}; try { body = await r.json(); } catch (e) {}
+    const reason = body.error && (body.error.errors?.[0]?.reason || body.error.status) || "";
+    throw Object.assign(new Error(body.error?.message || ("HTTP " + r.status)), { status: r.status, reason });
+  }
+  async function driveFolder() {
+    const key = "mss_drive_folder_" + auth.currentUser.uid;
+    let id = null; try { id = localStorage.getItem(key); } catch (e) {}
+    if (id) {
+      try { const f = await gapi(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=id,trashed`); if (!f.trashed) return id; }
+      catch (e) { if (e.status !== 404) throw e; }
+    }
+    const q = encodeURIComponent("name='MSS Intake Sheets' and mimeType='application/vnd.google-apps.folder' and trashed=false");
+    const found = await gapi(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&pageSize=1`);
+    id = found.files && found.files[0] && found.files[0].id;
+    if (!id) id = (await gapi("https://www.googleapis.com/drive/v3/files?fields=id", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "MSS Intake Sheets", mimeType: "application/vnd.google-apps.folder" })
+    })).id;
+    try { localStorage.setItem(key, id); } catch (e) {}
+    return id;
+  }
+  async function driveUpload(blob, name, existingId) {
+    if (existingId) { // replace the old PDF instead of making a duplicate
+      try {
+        await gapi(`https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existingId)}?uploadType=media&fields=id`, { method: "PATCH", headers: { "Content-Type": "application/pdf" }, body: blob });
+        const f = await gapi(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(existingId)}?fields=id,webViewLink,trashed`, {
+          method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+        if (!f.trashed) return f;
+      } catch (e) { if (e.status !== 404 && e.status !== 403) throw e; }
+    }
+    const folder = await driveFolder();
+    const bd = "mss" + Math.random().toString(36).slice(2);
+    const body = new Blob([
+      `--${bd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`,
+      JSON.stringify({ name, mimeType: "application/pdf", parents: [folder] }),
+      `\r\n--${bd}\r\nContent-Type: application/pdf\r\n\r\n`, blob, `\r\n--${bd}--`
+    ]);
+    return gapi("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink", {
+      method: "POST", headers: { "Content-Type": "multipart/related; boundary=" + bd }, body });
+  }
+  function driveError(e) {
+    console.error(e);
+    const c = e.code || "", r = e.reason || "";
+    if (c === "auth/popup-closed-by-user" || c === "auth/cancelled-popup-request") return;
+    if (c === "auth/user-mismatch") return alert("Please choose the same Google account you are signed in with (" + (auth.currentUser?.email || "") + ").");
+    if (c === "auth/popup-blocked") return alert("The browser blocked the Google window. Allow pop-ups for this site and try again.");
+    if (r === "accessNotConfigured" || r === "SERVICE_DISABLED" || /has not been used|is disabled/i.test(e.message || ""))
+      return alert("The Google Drive API is not turned on for this Firebase project yet.\n\nOpen console.cloud.google.com, choose project " + (app.options.projectId || "") + ", go to APIs & Services → Library → Google Drive API → Enable. Then try again.");
+    if (e.status === 401) { driveTok = null; try { sessionStorage.removeItem("mss_drive_tok"); } catch (x) {} return alert("Google Drive sign-in expired. Tap Save to Google Drive again."); }
+    if (r === "storageQuotaExceeded") return alert("Your Google Drive is full.");
+    alert("Could not save to Google Drive. Check the internet connection and try again.");
+  }
+  async function saveToDrive(btn) {
+    if (!(data.client_last_name || data.client_first_name)) { toast("Enter the patient's name first"); return; }
+    btn.disabled = true; const label = btn.textContent;
+    try {
+      await driveToken();                       // first: may open Google's window (must follow the tap directly)
+      btn.textContent = "Saving…";
+      if (dirty || !currentId) { if (!(await save())) return; }
+      const blob = await makePdf();
+      const f = await driveUpload(blob, pdfFileName(refOf(currentId)), current && current.driveFileId);
+      await save({ driveFileId: f.id, driveLink: f.webViewLink || `https://drive.google.com/file/d/${f.id}/view`, driveSavedAt: serverTimestamp() });
+      current = Object.assign(current || {}, { driveFileId: f.id, driveLink: f.webViewLink || `https://drive.google.com/file/d/${f.id}/view` });
+      showDrive(); toast("Saved to Google Drive");
+    } catch (e) { driveError(e); }
+    finally { btn.disabled = false; btn.textContent = label; if (btn.id === "btnDrive") showDrive(); }
+  }
+  $id("btnDrive").onclick = () => saveToDrive($id("btnDrive"));
+  $id("pvDrive").onclick = () => saveToDrive($id("pvDrive"));
+
   $id("btnBack").onclick = leaveEdit;
   $id("btnWalkin").onclick = newWalkin;
   window.addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
